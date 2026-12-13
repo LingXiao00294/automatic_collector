@@ -5,7 +5,10 @@ local bit = bit
 local GRID = .75
 local FINE_GRID = .25
 local MAX_NODES = 4096
+local REFINE_INTERVAL = 8
+local HEURISTIC_WEIGHT = 1.2
 local CLEARANCE = .05
+local GOAL_TOLERANCE = .25
 local RECHECK = .25
 local MAX_SNAPSHOT_AGE = .5
 local STUCK_TIME = 1.5
@@ -14,6 +17,9 @@ local SEARCH_SLICE = 16
 local CELL_SIZE = 2
 -- Charge inner-loop operations as fractions of the existing node work unit.
 local DETAIL_COST = 1 / 128
+-- Native path queries cannot be interrupted. Give them a larger share of
+-- each slice than a single Lua operation, even when obstacles reject early.
+local RAY_COST = 1 / 16
 local SNAPSHOTS_PER_FRAME = 4
 local scheduler
 local EXCLUDE = { "INLIMBO", "FX" }
@@ -69,29 +75,12 @@ end
 
 local function Bucket(context, x, z, found, seen, cells)
     Detail(context)
-    for _, point in ipairs((cells or context.cells)[CellKey(x, z)] or {}) do
+    local bucket = (cells or context.cells)[CellKey(x, z)]
+    if bucket == nil then return end
+    for _, point in ipairs(bucket) do
         Detail(context)
         if not seen[point] then seen[point] = true table.insert(found, point) end
     end
-end
-
-local function AlongSegment(context, a, b)
-    local found, seen = {}, {}
-    local x, z = math.floor(a.x / CELL_SIZE), math.floor(a.z / CELL_SIZE)
-    local ex, ez = math.floor(b.x / CELL_SIZE), math.floor(b.z / CELL_SIZE)
-    local dx, dz = b.x - a.x, b.z - a.z
-    local sx, sz = dx >= 0 and 1 or -1, dz >= 0 and 1 or -1
-    local tx = dx ~= 0 and ((x + (sx > 0 and 1 or 0)) * CELL_SIZE - a.x) / dx or math.huge
-    local tz = dz ~= 0 and ((z + (sz > 0 and 1 or 0)) * CELL_SIZE - a.z) / dz or math.huge
-    local stepx = dx ~= 0 and CELL_SIZE / math.abs(dx) or math.huge
-    local stepz = dz ~= 0 and CELL_SIZE / math.abs(dz) or math.huge
-    while true do
-        Bucket(context, x, z, found, seen)
-        if x == ex and z == ez then break end
-        if x ~= ex and (z == ez or tx < tz) then x, tx = x + sx, tx + stepx
-        else z, tz = z + sz, tz + stepz end
-    end
-    return found
 end
 
 local function Nearby(context, point, radius, cells)
@@ -104,14 +93,38 @@ local function Nearby(context, point, radius, cells)
     return found
 end
 
-local function Context(inst, radius, target, scanpoint, budgeted, state)
+-- A circle containing the cart and every remaining waypoint also covers any
+-- straight shortcut between them. Work in boat-local space across yields.
+local function BoundRefresh(context, state, start)
+    local minx, minz, maxx, maxz = start.x, start.z, start.x, start.z
+    for i = state.step, #state.localsteps do
+        Detail(context)
+        local point = state.localsteps[i]
+        minx, maxx = math.min(minx, point.x), math.max(maxx, point.x)
+        minz, maxz = math.min(minz, point.z), math.max(maxz, point.z)
+    end
+    local reach = math.sqrt((maxx - minx)^2 + (maxz - minz)^2) / 2 + GOAL_TOLERANCE
+    if reach < context.radius then
+        context.center = Vector3((minx + maxx) / 2, 0, (minz + maxz) / 2)
+        context.reach = reach
+    end
+end
+
+local function Covered(context, a, b)
+    return context.center == nil or (DistanceSq(context.center, a) <= context.reach^2
+        and DistanceSq(context.center, b) <= context.reach^2)
+end
+
+local function Context(inst, radius, target, state)
     local home = inst.components.ac_worker:GetHome()
     local physics = inst.Physics
     local context = { home = home, radius = radius, platform = inst:GetCurrentPlatform(),
         clearance = physics:GetRadius() + CLEARANCE,
-        pathcaps = {}, target = target, blockers = {}, cells = {}, budgeted = budgeted }
+        pathcaps = {}, target = target, blockers = {}, cells = {}, budgeted = state ~= nil }
     context.localhome = LocalPoint(context.platform, home)
-    if state ~= nil then state.context = context end
+    -- Publish only the initial platform guard here. Keep the current snapshot
+    -- usable while its replacement is being built in the background.
+    if state ~= nil and state.context == nil then state.context = context end
     for key, value in pairs(inst.components.locomotor.pathcaps or {}) do context.pathcaps[key] = value end
     -- Native wall tiles are coarser than narrow gaps between actual bodies.
     -- Keep terrain checks, and test walls against their real collision circles.
@@ -120,9 +133,11 @@ local function Context(inst, radius, target, scanpoint, budgeted, state)
     -- Physics masks also cover modded statues and walls. Collector-to-collector
     -- congestion is handled by native character physics and the stuck backoff,
     -- rather than rebuilding static routes around each moving/overlapping cart.
-    local scanradius = radius + (MAX_PHYSICS_RADIUS or 4) + context.clearance
-    scanpoint = scanpoint or home
-    if budgeted then
+    local max_radius = MAX_PHYSICS_RADIUS or 4
+    if state ~= nil then
+        if state.localsteps ~= nil and not state.context.oversized then
+            BoundRefresh(context, state, LocalPoint(context.platform, inst:GetPosition()))
+        end
         while scheduler.snapshots == 0 do
             -- The engine query is indivisible; cap query starts as well as the
             -- incremental Lua work, including initial and completion snapshots.
@@ -131,6 +146,10 @@ local function Context(inst, radius, target, scanpoint, budgeted, state)
         end
         scheduler.snapshots = scheduler.snapshots - 1
     end
+    -- Project after reserving the query: a boat can move while we wait.
+    local scanpoint = state == nil and inst:GetPosition()
+        or WorldPoint(context.platform, context.center or context.localhome)
+    local scanradius = (context.reach or radius) + max_radius + context.clearance
     context.snapshot_time = GetTime()
     for _, ent in ipairs(TheSim:FindEntities(scanpoint.x, 0, scanpoint.z, scanradius, nil, EXCLUDE)) do
         Detail(context)
@@ -140,8 +159,9 @@ local function Context(inst, radius, target, scanpoint, budgeted, state)
             and bit.band(physics:GetCollisionMask(), other:GetCollisionGroup()) ~= 0
             and ent:GetCurrentPlatform() == context.platform then
             local point = ent:GetPosition()
-            point.radius = other:GetRadius() + context.clearance
             point.physics_radius, point.entity = other:GetRadius(), ent
+            point.radius = point.physics_radius + context.clearance
+            if point.physics_radius > max_radius then context.oversized = true end
             -- Players and creatures do not obstruct the final interaction reach.
             point.character = other:GetCollisionGroup() == COLLISION.CHARACTERS
             if not point.character and ent ~= target then context.refine = true end
@@ -171,7 +191,7 @@ local function InRange(context, point)
 end
 
 local function NativeClear(context, a, b)
-    Detail(context)
+    if context.budgeted then SpendBudget(RAY_COST) end
     return TheWorld.Pathfinder:IsClear(a.x, 0, a.z, b.x, 0, b.z, context.pathcaps)
 end
 
@@ -223,38 +243,65 @@ local function SegmentDistanceSq(a, b, point)
     return (a.x + t * dx - point.x) ^ 2 + (a.z + t * dz - point.z) ^ 2
 end
 
-local function InteractionClear(context, point, goal)
-    -- A shoreline item can be on valid visual land outside native path tiles.
-    -- The final reach stays on passable ground and cannot reach through another
-    -- physical obstacle. Movement across overhangs separately checks body clearance.
-    -- Characters are not obstacles: native pickup has no reach limit and physics
-    -- separates bodies, so the player who dropped a stack, a creature or another
-    -- car standing on it must not make that drop permanently unreachable.
-    local a, b = GeometryPoint(context, point), GeometryPoint(context, goal)
-    for _, blocker in ipairs(AlongSegment(context, a, b)) do
-        Detail(context)
-        if not blocker.character and blocker.entity ~= context.target
-            and SegmentDistanceSq(a, b, blocker.localpos or blocker) < blocker.physics_radius ^ 2 then return false end
+local function BlocksSegment(context, blocker, a, b, interaction)
+    local position = blocker.localpos or blocker
+    if interaction then
+        -- Players/creatures can stand over a drop. Only static bodies other
+        -- than the target itself obstruct the final interaction.
+        return not blocker.character and blocker.entity ~= context.target
+            and SegmentDistanceSq(a, b, position) < blocker.physics_radius ^ 2
     end
-    return TerrainClear(context, point, goal, 0)
+    local radius_sq = blocker.radius ^ 2
+    if SegmentDistanceSq(a, b, position) >= radius_sq then return false end
+    -- A newly placed obstacle may overlap the car. Only an escape that moves
+    -- monotonically away from that obstacle is legal.
+    local start_sq = DistanceSq(a, position)
+    return start_sq >= radius_sq or DistanceSq(b, position) <= start_sq
+        or (a.x - position.x) * (b.x - a.x) + (a.z - position.z) * (b.z - a.z) < 0
+end
+
+local function BlockersClear(context, a, b, interaction)
+    a, b = GeometryPoint(context, a), GeometryPoint(context, b)
+    if not Covered(context, a, b) then return false end
+    -- Traverse cells in ray order. A snapshot-local stamp deduplicates bodies
+    -- spanning several cells without allocating a candidate list for every edge.
+    local stamp = (context.stamp or 0) + 1
+    context.stamp = stamp
+    local x, z = math.floor(a.x / CELL_SIZE), math.floor(a.z / CELL_SIZE)
+    local ex, ez = math.floor(b.x / CELL_SIZE), math.floor(b.z / CELL_SIZE)
+    local dx, dz = b.x - a.x, b.z - a.z
+    local sx, sz = dx >= 0 and 1 or -1, dz >= 0 and 1 or -1
+    local tx = dx ~= 0 and ((x + (sx > 0 and 1 or 0)) * CELL_SIZE - a.x) / dx or math.huge
+    local tz = dz ~= 0 and ((z + (sz > 0 and 1 or 0)) * CELL_SIZE - a.z) / dz or math.huge
+    local stepx = dx ~= 0 and CELL_SIZE / math.abs(dx) or math.huge
+    local stepz = dz ~= 0 and CELL_SIZE / math.abs(dz) or math.huge
+    while true do
+        Detail(context)
+        local bucket = context.cells[CellKey(x, z)]
+        if bucket ~= nil then
+            for _, blocker in ipairs(bucket) do
+                Detail(context)
+                if blocker.stamp ~= stamp then
+                    blocker.stamp = stamp
+                    Detail(context)
+                    if BlocksSegment(context, blocker, a, b, interaction) then return false end
+                end
+            end
+        end
+        if x == ex and z == ez then return true end
+        if x ~= ex and (z == ez or tx < tz) then x, tx = x + sx, tx + stepx
+        else z, tz = z + sz, tz + stepz end
+    end
+end
+
+local function InteractionClear(context, point, goal)
+    -- The final reach may extend onto visual shoreline outside native tiles.
+    return BlockersClear(context, point, goal, true) and TerrainClear(context, point, goal, 0)
 end
 
 local function SegmentClear(context, a, b)
-    if not InRange(context, b) then return false end
-    local ga, gb = GeometryPoint(context, a), GeometryPoint(context, b)
-    local dx, dz = gb.x - ga.x, gb.z - ga.z
-    for _, blocker in ipairs(AlongSegment(context, ga, gb)) do
-        Detail(context)
-        local position = blocker.localpos or blocker
-        if SegmentDistanceSq(ga, gb, position) < blocker.radius ^ 2 then
-            -- A newly placed obstacle may overlap the car; allow only an escape
-            -- segment whose distance from that obstacle increases from the start.
-            if DistanceSq(ga, position) >= blocker.radius ^ 2
-                or (ga.x - position.x) * dx + (ga.z - position.z) * dz < 0
-                or DistanceSq(gb, position) <= DistanceSq(ga, position) then return false end
-        end
-    end
-    return TerrainClear(context, a, b, context.clearance)
+    return InRange(context, b) and BlockersClear(context, a, b, false)
+        and TerrainClear(context, a, b, context.clearance)
 end
 
 local function Approach(context, point, goal, arrive)
@@ -308,9 +355,12 @@ local function Smooth(context, steps)
     local result, index = { steps[1] }, 1
     while index < #steps - 1 do
         local next_index = index + 1
-        for i = #steps - 1, index + 2, -1 do
+        -- Stop at the first obstructed shortcut. Testing from the destination
+        -- backwards at every bend is quadratic on long switchbacks.
+        for i = index + 2, #steps - 1 do
             SpendBudget()
-            if SegmentClear(context, steps[index], steps[i]) then next_index = i break end
+            if not SegmentClear(context, steps[index], steps[i]) then break end
+            next_index = i
         end
         table.insert(result, steps[next_index])
         index = next_index
@@ -319,8 +369,8 @@ local function Smooth(context, steps)
     return result
 end
 
-local function Push(heap, node)
-    local entry = { node = node, cost = node.cost, score = node.score }
+local function Push(heap, node, score)
+    local entry = { node = node, cost = node.cost, score = score }
     local index = #heap + 1
     while index > 1 do
         local parent = math.floor(index / 2)
@@ -353,11 +403,11 @@ local function CoarseBounds(index)
 end
 
 local function Search(context, start, goal, arrive)
-    local first = { x = start.x, y = 0, z = start.z, i = 0, j = 0, cost = 0, score = 0 }
-    local nodes, heap = { ["0:0"] = first }, {}
+    local first = { x = start.x, y = 0, z = start.z, i = 0, j = 0, cost = 0 }
+    local nodes, heap, refinements = { ["0:0"] = first }, {}, {}
     local gaps = GapPoints(context)
     local has_gaps = next(gaps) ~= nil
-    local remaining = MAX_NODES
+    local remaining, since_refine = MAX_NODES, 0
     local function Connect(node, nextnode, check_clearance)
         -- A circular work boundary alone needs no dense ring of fine nodes.
         -- Obstacle/terrain rejection inside it still triggers local refinement.
@@ -368,8 +418,8 @@ local function Search(context, start, goal, arrive)
             if not SegmentClear(context, node, nextnode) then return false end
             if improves then
                 nextnode.cost, nextnode.parent = cost, node
-                nextnode.score = cost + math.max(0, math.sqrt(DistanceSq(nextnode, goal)) - arrive)
-                Push(heap, nextnode)
+                local distance = math.max(0, math.sqrt(DistanceSq(nextnode, goal)) - arrive)
+                Push(heap, nextnode, cost + HEURISTIC_WEIGHT * distance)
             end
         end
         return true
@@ -382,14 +432,35 @@ local function Search(context, start, goal, arrive)
         end
         return Connect(node, nodes[key], check_clearance)
     end
-    Push(heap, first)
-    while #heap > 0 and remaining > 0 do
-        local entry = Pop(heap)
-        local node = entry.node
-        if not node.closed and node.cost == entry.cost then
+    local function Refine(node)
+        SpendBudget()
+        if node.gap then
+            -- Join the existing lattice; never spawn shifted fine grids.
+            for i = math.floor(node.i), math.ceil(node.i) do
+                for j = math.floor(node.j), math.ceil(node.j) do Visit(node, i, j, false) end
+            end
+        else
+            for _, direction in ipairs(DIRECTIONS) do
+                Visit(node, node.i + direction[1], node.j + direction[2], false)
+            end
+        end
+    end
+    Push(heap, first, 0)
+    while #heap > 0 or #refinements > 0 do
+        -- Prefer coarse edges and gap centres. Give narrow entrances regular
+        -- turns even if open land still offers a much longer way around.
+        if #refinements > 0 and (#heap == 0 or since_refine >= REFINE_INTERVAL) then
+            Refine(Pop(refinements).node)
+            since_refine = 0
+        end
+        local entry = #heap > 0 and Pop(heap) or nil
+        local node = entry and entry.node
+        if node ~= nil and not node.closed and node.cost == entry.cost then
+            if remaining == 0 then return nil, "search_limit" end
             SpendBudget()
             node.closed = true
             remaining = remaining - 1
+            since_refine = since_refine + 1
             local endpoint = Approach(context, node, goal, arrive)
             if endpoint ~= nil then
                 local reverse = { endpoint }
@@ -402,34 +473,21 @@ local function Search(context, start, goal, arrive)
                 table.insert(steps, goal)
                 return Smooth(context, steps)
             end
-            -- Open space stays on the coarse lattice. A blocked connection adds
-            -- local fine neighbours immediately, so a narrow entrance need not
-            -- wait for an exhaustive outdoor search to consume the node budget.
             local imin, imax, stride = CoarseBounds(node.i)
             local jmin, jmax = CoarseBounds(node.j)
             local blocked = false
             for i = imin, imax, stride do
                 for j = jmin, jmax, stride do
-                    if (i ~= node.i or j ~= node.j) and not Visit(node, i, j, context.refine) then
+                    -- Once refinement is scheduled, only improving edges need testing.
+                    if (i ~= node.i or j ~= node.j) and not Visit(node, i, j, context.refine and not blocked) then
                         blocked = true
                     end
                 end
             end
             if blocked then
-                -- The extra batch has its own shared work unit. Fine nodes also
-                -- reconnect to the coarse lattice instead of flooding open land.
-                SpendBudget()
-                if node.gap then
-                    -- Geometry nodes join the existing lattice without starting
-                    -- an unbounded family of shifted fine grids.
-                    for i = math.floor(node.i), math.ceil(node.i) do
-                        for j = math.floor(node.j), math.ceil(node.j) do Visit(node, i, j, false) end
-                    end
-                else
-                    for _, direction in ipairs(DIRECTIONS) do
-                        Visit(node, node.i + direction[1], node.j + direction[2], false)
-                    end
-                end
+                -- Schedule each closed node only once. Ordering by proximity
+                -- avoids refining the entire approach to a distant bottleneck.
+                Push(refinements, node, DistanceSq(node, goal))
             end
             if has_gaps and blocked then
                 for _, point in ipairs(Nearby(context, node, GRID * 2, gaps)) do
@@ -445,9 +503,11 @@ local function Search(context, start, goal, arrive)
                     end
                 end
             end
+        elseif entry ~= nil then
+            Detail(context) -- stale heap entry superseded by a cheaper edge
         end
     end
-    return nil
+    return nil, "unreachable"
 end
 
 local function Plan(context, start, goal, arrive)
@@ -492,7 +552,7 @@ local function CompleteSearch(state, context, steps, goal)
         locomotor.path = { steps = worldsteps, currentstep = 2 }
     end
     locomotor.inst.components.ac_worker:Trace(steps ~= nil and "path_found" or "path_failed", state.target,
-        steps ~= nil and "waypoints=" .. tostring(#steps) or "unreachable")
+        steps ~= nil and "waypoints=" .. tostring(#steps) or state.failure_reason)
 end
 
 local function PumpRefreshes()
@@ -516,7 +576,7 @@ local function PumpRefreshes()
                     scheduler.refreshes = scheduler.refreshes - 1
                     state.refresh_search = coroutine.create(function()
                         SpendBudget()
-                        return Context(locomotor.inst, state.radius, state.target, nil, true)
+                        return Context(locomotor.inst, state.radius, state.target, state)
                     end)
                 end
                 local quota = math.min(SEARCH_SLICE, scheduler.remaining, scheduler.refresh_remaining)
@@ -635,8 +695,7 @@ local function FindPath(locomotor)
     -- Round-robin slices prevent a crowd of unreachable targets blocking one tick.
     state.search = coroutine.create(function()
         SpendBudget()
-        local context = Context(inst, radius, target, nil, true, state)
-        state.context = context
+        local context = Context(inst, radius, target, state)
         local platform = context.platform
         if inst:GetCurrentPlatform() ~= platform or (platform ~= nil and not platform:IsValid()) then
             state.failure_reason, context.budgeted = "platform_changed", false
@@ -647,16 +706,18 @@ local function FindPath(locomotor)
         if platform ~= nil then
             context.local_coordinates = true
             context.home = context.localhome
-            for _, blocker in ipairs(context.blockers) do
-                blocker.x, blocker.z = blocker.localpos.x, blocker.localpos.z
-            end
         end
         local goal = LocalPoint(platform, Vector3(state.dest:GetPoint()))
-        local steps = Plan(context, LocalPoint(platform, inst:GetPosition()), goal, locomotor.arrive_dist)
+        local steps, reason = Plan(context, LocalPoint(platform, inst:GetPosition()), goal, locomotor.arrive_dist)
+        if steps == nil then
+            -- No movement to validate. The next retry takes a new snapshot.
+            state.failure_reason, context.budgeted = reason, false
+            return context, nil, goal
+        end
         SpendBudget()
         -- Obstacles may change while queued; validate against a fresh snapshot
         -- before resuming movement, not after the next periodic recheck.
-        local fresh = Context(inst, radius, target, nil, true)
+        local fresh = Context(inst, radius, target, state)
         fresh.budgeted = false
         if fresh.platform ~= platform or (platform ~= nil and not platform:IsValid()) then
             state.failure_reason, steps = "platform_changed", nil
@@ -750,7 +811,7 @@ function M.Attach(inst)
         local point, goal = inst:GetPosition(), target:GetPosition()
         -- Arrival clears the route before the work animation. Rebuild a small
         -- contact snapshot; the former route snapshot cannot validate new walls.
-        local context = Context(inst, math.sqrt(DistanceSq(point, goal)), target, point)
+        local context = Context(inst, math.sqrt(DistanceSq(point, goal)), target)
         return InteractionClear(context, point, goal)
     end
     locomotor.FindPath = FindPath
@@ -812,8 +873,11 @@ function M.Attach(inst)
                 end
             end
             local time = GetTime()
-            if not state.refreshing and not arrive_check_only
-                and ((not state.validate and time >= state.nextcheck) or time - state.snapshot_time >= MAX_SNAPSHOT_AGE) then
+            -- A native arrival-only update may skip routine work, but must not
+            -- dispatch an action using an expired obstacle snapshot.
+            local expired = time - state.snapshot_time >= MAX_SNAPSHOT_AGE
+            if not state.refreshing and (expired or (not arrive_check_only
+                and not state.validate and time >= state.nextcheck)) then
                 state.refreshing = true
                 scheduler.refresh_tail = scheduler.refresh_tail + 1
                 scheduler.refresh_queue[scheduler.refresh_tail] = state
@@ -827,7 +891,7 @@ function M.Attach(inst)
                 -- Expired snapshots, changed goals and interaction arrival need
                 -- a fresh check before movement or native action dispatch.
                 if time - state.snapshot_time >= MAX_SNAPSHOT_AGE
-                    or DistanceSq(LocalPoint(platform, goal), state.goal) > .25 ^ 2
+                    or DistanceSq(LocalPoint(platform, goal), state.goal) > GOAL_TOLERANCE ^ 2
                     or DistanceSq(inst:GetPosition(), goal) <= arrive ^ 2 then
                     PauseMovement(self)
                     return
@@ -844,7 +908,7 @@ function M.Attach(inst)
                     inst.components.ac_worker:RecordActionProgress(state.action)
                 end
                 local goal = LocalPoint(platform, Vector3(self.dest:GetPoint()))
-                if stuck or DistanceSq(goal, state.goal) > .25 ^ 2 or not RouteClear(self) then
+                if stuck or DistanceSq(goal, state.goal) > GOAL_TOLERANCE ^ 2 or not RouteClear(self) then
                     if stuck then
                         state.retries = state.retries + 1
                         state.progress_time = time
@@ -852,7 +916,7 @@ function M.Attach(inst)
                     if state.retries > 2 then Reject(self, "stuck") return end
                     FindPath(self)
                     if self._ac_navigation.searching then PauseMovement(self) return end
-                    if self._ac_navigation.failed then Reject(self) return end
+                    if self._ac_navigation.failed then Reject(self, self._ac_navigation.failure_reason) return end
                     state = self._ac_navigation
                 end
             end
@@ -861,7 +925,7 @@ function M.Attach(inst)
                 if time < state.nextplan then PauseMovement(self) return end
                 FindPath(self)
                 if self._ac_navigation.searching then PauseMovement(self) return end
-                if self._ac_navigation.failed then Reject(self) return end
+                if self._ac_navigation.failed then Reject(self, self._ac_navigation.failure_reason) return end
             end
             if self._ac_navigation_paused then
                 self._ac_navigation_paused = nil
