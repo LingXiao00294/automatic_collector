@@ -1,6 +1,6 @@
 # 开发者指南
 
-本指南面向开发者，说明源码开发、资源构建、验证和发行流程。玩家安装与使用见 [README](../../README.md)；其他专题见 [开发者文档索引](README.md)。
+本指南面向开发者，说明源码开发、资源构建、验证和发行流程。玩家安装与使用见 [README](../README.md)；其他专题见 [开发者文档索引](README.md)。
 
 ## 文档导航
 
@@ -10,7 +10,7 @@
 - [音效](SOUNDS.md)：原创 WAV 合成、FMOD 编译、试听与声音生命周期。
 - [采集车设计规格](UPGRADE_DESIGN.md)：当前升级玩法、车身结构与套件造型。
 - [测试指南](TESTING.md)：回归覆盖、环境依赖、隔离服务器工具与验证边界。
-- [寻路性能约束](NAVIGATION_LIMITATIONS.md)：已确认限制与后续验收要求。
+- [寻路性能约束](NAVIGATION_LIMITATIONS.md)：已知限制、性能指标与优化方向。
 
 开发文档只保留在源码仓库的 `docs/`；发行 README 只提供玩家说明，不链接未发行的文档。
 
@@ -70,7 +70,7 @@ end
 
 让小车先待机，再丢下可运输物品并走开。服务端日志中的 `[automatic_collector]` 行记录车的 GUID、扫描、任务选择、路径结果和成功/失败；结合日志时间、`scan_age`、`scan_in`、`brain`、`state`、`cooldowns`、`retry_in` 和 `last_failure` 区分未扫描、行为树等待及目标失败冷却。扫描日志最多每车每秒一条，诊断默认关闭且不存档；将上述 `true` 改为 `false` 即可停止输出。
 
-正常使用无需持续开启诊断；需要定位延迟时使用上述日志。涉及其他模组时，固定当前版本并分别启用复测，避免同时改变多个条件后推断冲突来源。旧版本的实机反馈见 [历史记录](../ai/history/VALIDATION_HISTORY.md#v0621-待机启动实机复测反馈2026-10-06)。
+定位模组冲突时，固定版本并逐个启用相关模组，对比日志中扫描、调度与冷却的变化。诊断结束后关闭日志。
 
 ## 美术构建
 
@@ -88,7 +88,7 @@ uv run tools/build_assets.py --mod-tools "D:/Programs/Steam/steamapps/common/Don
 uv run --locked -m tools.build_upgrade_assets --mod-tools "D:/Programs/Steam/steamapps/common/Don't Starve Mod Tools/mod_tools"
 ```
 
-源图与绑定位于 `assets/source/upgrade/`；预览输出到 `assets/generated/upgrade/collector/` 和 `kit/`，编译输出到 `anim/` 与 `images/`。升级玩法已接入；美术构建与 LuaJIT 回归不能代替客户端及联网验收。四面实体只导出前、共享侧面和后视，左侧由引擎镜像。
+源图与绑定位于 `assets/source/upgrade/`；预览输出到 `assets/generated/upgrade/collector/` 和 `kit/`，编译输出到 `anim/` 与 `images/`。四面实体只导出前、共享侧面和后视，左侧由引擎镜像。
 
 ## 音效构建
 
@@ -112,8 +112,6 @@ uv run tools/publish.py
 
 将 `publish/` 的内容复制到游戏的 `mods/automatic_collector/`。发布新模组版本时同步 `modinfo.lua`、`pyproject.toml`、锁文件中的项目版本及 README；文档整理不单独提升模组版本。`modinfo.lua` 的 `description` 只修改版本号，不主动修改文案内容。
 
-## 游戏验证与文档维护
+## 文档维护
 
-离线测试和动画预览不能代替客户端验证。实机检查使用 [玩家验收清单](../user/TESTING.md)，隔离服务器工具见 [测试指南](TESTING.md)。记录实测版本、环境与覆盖范围，历史版本的成功结果不能证明新版本通过。
-
-修改用户可见行为时更新根目录 README；当前实现、接口、美术、音效和测试方法分别更新对应专题。AI 的协作约束、生成提示词与任务执行记录维护在 `docs/ai/`，具体分工见 [文档索引](../README.md)。
+修改用户可见行为时更新根目录 README。实现、接口、资源规格、测试方法与已知限制分别维护在[开发者文档](README.md)的对应专题。实机验收只在对话中记录，不在仓库留档。
