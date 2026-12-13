@@ -1,32 +1,35 @@
 # AI 协作入口
 
-本文件供在本仓库工作的 AI 读取。开始任务时先阅读 [协作规范](docs/ai/WORKFLOW.md) 和 [文档写作规范](docs/ai/WRITING.md)，再按任务查阅对应的开发文档。
-
-## 文档分工
-
-| 读者 | 入口 | 内容 |
-| --- | --- | --- |
-| 玩家 | [README](README.md)、[玩家文档](docs/user/README.md) | 制作、操作、配置、兼容与手动验收 |
-| 开发者 | [开发者文档](docs/developer/README.md) | 工具、架构、接口、资源规格与可重复的测试方法 |
-| AI | [AI 文档](docs/ai/README.md) | 协作与写作规则、生成提示词、历史任务与验证记录 |
-
-完整目录与维护位置见 [文档索引](docs/README.md)。
+开始任务时检查当前分支、工作树和暂存区，保留用户已有修改。按任务查阅 [开发者文档](docs/README.md)，只修改任务范围内的内容。
 
 ## 必须遵守
 
 - 始终使用中文沟通；commit message 的标题和正文，以及 PR 的标题、描述和评论，均使用英文。
 - 不直接在 `main`/`master` 开发，新分支默认使用 `codex/<主题>`。默认不创建提交；用户要求提交时采用 Conventional Commits，仅纳入授权范围内的改动。
-- Python 工具使用 Python 3.12+ 和 `uv`。构建、测试与发行命令见 [开发者指南](docs/developer/DEVELOPMENT.md)。
+- Python 工具使用 Python 3.12+ 和 `uv`。构建、测试与发行命令见 [开发者指南](docs/DEVELOPMENT.md)。
 - 作业只在 master simulation 执行；每次动作仅交互一个目标，在动画接触时重新验证。使用原版组件接口，保持物品数量守恒，避免替换原版全局行为。
-- 游戏测试由用户负责；未经明确要求，不启动客户端或专用服务器。离线预览、历史验证和当前实机结果必须分别说明。
+- 游戏测试由用户负责。不启动客户端或专用服务器。实机验收的清单、进度、反馈和结果不写入仓库或另行留档。区分离线检查、预览与实机结果。
 - 未经用户或适用指令明确要求，不派子代理。
 - 不分发游戏或工坊参考资源、测试存档与缓存；发行仅通过白名单脚本生成 `publish/`。`docs/` 仅留在源码仓库，游戏必需的动画 ZIP 原样复制。
 - `modinfo.lua` 的 `description` 只修改版本号，不主动修改文案内容。
-- 用户可见功能、配置或 API 变化时同步玩家和开发者文档；模组版本变更时同步工具项目与锁文件版本。AI 执行过程与交接记录按写作规范单独保存。
+- 模组版本变更时同步 `modinfo.lua`、工具项目、锁文件与 README。纯文档整理不提升版本。
 
 ## 按任务阅读
 
-- 实现与修复：[技术报告](docs/developer/TECHNICAL_REPORT.md)、[测试指南](docs/developer/TESTING.md)。
-- 配置、升级或扩展：[接口文档](docs/developer/API.md)、[采集车设计规格](docs/developer/UPGRADE_DESIGN.md)。
-- 美术与音效：[美术说明](docs/developer/ART.md)、[音效说明](docs/developer/SOUNDS.md)；生成图片前另读 [AI 美术生成说明](docs/ai/ART_GENERATION.md)。
-- 寻路：[性能约束与待改进问题](docs/developer/NAVIGATION_LIMITATIONS.md)。历史诊断用于了解基线，不替代当前验证。
+- 实现与修复：[技术报告](docs/TECHNICAL_REPORT.md)、[测试指南](docs/TESTING.md)。
+- 配置、升级或扩展：[接口文档](docs/API.md)、[采集车设计规格](docs/UPGRADE_DESIGN.md)。
+- 美术与音效：[美术说明](docs/ART.md)、[音效说明](docs/SOUNDS.md)。生成图片前阅读 [源图制作参考](docs/ART.md#源图制作参考)。
+- 寻路：[性能约束与待改进问题](docs/NAVIGATION_LIMITATIONS.md)。
+
+## 开发与验证
+
+- Lua 兼容 5.1/LuaJIT，使用四空格缩进。局部变量用 `snake_case`，组件方法用 `PascalCase`，自定义组件与动作分别用 `ac_` 和 `AC_` 前缀。Python 使用四空格缩进、100 字符行宽，遵循 Ruff 与 ty 检查。
+- 美术修改应落在 `assets/source/` 的源图、绑定或构建脚本的运动曲线。重新构建会覆盖 `assets/generated/` 与 SCML。侧面共用一份朝右的源图，左侧由引擎镜像。
+- 行为修复补充相关回归，关注堆叠、容量变化、目标抢占、存档恢复和动画接触时刻。测试文件使用 `test_*.py`，函数使用 `test_*`，Lua 场景使用描述性 `snake_case`。
+- 按改动范围执行构建和检查。纯文档改动检查链接、路径和差异。交付时说明变更、验证范围、未执行项与原因、分支及提交状态。
+
+## 文档维护
+
+- 玩家可见功能、配置或操作变化时更新根目录 [README](README.md)。该文件随模组发行，须独立可读，不引用仅在源码仓库存在的文件。
+- `docs/` 只保留开发资料。实现、API、资源规格、可重复的测试方法和已知限制分别维护在对应专题。区分离线模拟与引擎行为，模拟时间和调用次数不能换算为实机帧率。
+- 协作规则集中维护在本文件。不要创建任务过程、交接或验证历史文档。目录变更时同步入口、相对链接、图片路径和锚点。

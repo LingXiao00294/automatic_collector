@@ -1,14 +1,29 @@
 # 原创美术与动画
 
-本文面向资源开发者，说明当前源图、绑定、构建和编译输出。AI 的生成提示词与概念迭代见 [美术生成说明](../ai/ART_GENERATION.md)。
+本文说明当前源图、绑定、构建和编译输出。
+
+## 源图制作参考
+
+制作采集车和升级套件时，按 [采集车设计规格](UPGRADE_DESIGN.md) 核对轮轴、悬挂、货斗和机芯的位置。概念图只用于校对造型，正式源图应单独绘制，保留高分辨率 RGBA 与透明边缘。
+
+| 用途 | 提示词 | 设计参考或正式源图 |
+| --- | --- | --- |
+| 采集车整体造型 | [概念提示词](art/upgrade_concept_v2_prompt.txt) | [概念图](art/upgrade_concept_v2.png) |
+| 结构校对 | [结构提示词](art/upgrade_structure_v2_prompt.txt) | [结构图](art/upgrade_structure_v2.png) |
+| 采集车前视 | [前视提示词](art/body_front_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_front.png) |
+| 采集车侧视 | [侧视提示词](art/body_side_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_side.png) |
+| 采集车后视 | [后视提示词](art/body_back_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_back.png) |
+| 升级套件 | [套件提示词](art/kit_production_prompt.txt) | [透明源图](../assets/source/upgrade/kit_world.png) |
+
+前、后和侧视图保持结构一致。侧视只绘制朝右的一份，左侧由引擎镜像。车轮和悬挂绘在车身图内。裁边、缩放、枢轴与帧率由绑定和构建脚本控制。
 
 ## V2 采集车与升级套件资源
 
 V2 按 [当前设计规格](UPGRADE_DESIGN.md) 制作，已接入等级、配方与右键安装。以下是可编译资源与离线预览，不是游戏截图或游戏录像。普通拾荒机贴图、动画 ZIP 和图标使用独立资源。
 
-![采集车四方向预览](../../assets/generated/upgrade/collector/four_views.png)
+![采集车四方向预览](../assets/generated/upgrade/collector/four_views.png)
 
-![行走、拾取、采摘 / 敲击与装箱预览](../../assets/generated/upgrade/collector/showcase.gif)
+![行走、拾取、采摘 / 敲击与装箱预览](../assets/generated/upgrade/collector/showcase.gif)
 
 主预览上排为行走 / 拾取，下排为采摘或敲击 / 装箱。行走使用 2 倍节奏，对应采集车移速 `6`；作业动作保持 1 倍，接触时刻仍为拾取 `.5` 秒、采摘 / 敲击 `.7` 秒、装箱 `.2` 秒。主预览在非循环动作间增加 `.4` 秒展示停顿；各动作独立 GIF 保留原完整帧数与精确总时长。GIF 按累计时间分配百分之一秒的帧间隔，避免逐帧取整导致额外加速。
 
@@ -38,13 +53,11 @@ uv run --locked -m tools.build_upgrade_assets --mod-tools "D:/Programs/Steam/ste
 
 默认工具路径相同时可省略 `--mod-tools`。此命令只生成升级资产，不重建原车或模组图标。修改应落在源图、绑定规格或共享运动曲线，不能手工修改输出 SCML。构建会检查预览中所有姿势的裁切范围；资源测试还独立解码动画边界、顶点、bank / build 与时序。
 
-已注册套件配方、右键安装、升级同步及名字字符串。玩法规格为「采集车」、移速 6、作业时间不变，配方铥矿 ×10 / 废铁 ×3 / 月岩 ×5。玩家操作见 [README](../../README.md)；正式客户端尺寸、镜头朝向、透明边缘与动作接触效果仍需实机验收。
-
-## 普通拾荒机资源与历史调整
+## 普通拾荒机资源
 
 普通拾荒机模型仅包含车身及贴图自带的车轮，使用 `assets/source/body_front.png`、`body_side.png`、`body_back.png` 三张透明图。侧面只有原图中的两只轮子；没有夹子、盖子、独立轮子或货包，库存中的货物不另绘图层。
 
-三张原创车身源图通过绑定和动画代码构建。已废弃的零件和历史生成提示词见 [AI 美术生成说明](../ai/ART_GENERATION.md#历史提示词)，不参与当前构建。不复制或分发原版及工坊美术。
+三张原创车身源图通过绑定和动画代码构建。不复制或分发原版及工坊美术。
 
 `assets/source/rig.json` 定义三张图的源文件、140 单位高度、底部中心枢轴、30 FPS 和动作长度；`tools/build_assets.py` 编排单个车身的位移、旋转和缩放，编译 BILD v6 / ANIM v4，再由官方 TextureConverter 编译预乘 alpha 的 BC3 纹理。游戏显示倍率保持 `1.15`，阴影保持 `2.4 × 1.3`。
 
@@ -68,4 +81,4 @@ v0.4.3 将背包图标由 128×128 调整为 64×64，车身内容最长边不�
 
 `assets/generated/automatic_collector.scml`、图集、GIF 和图标均由构建生成，重新构建会覆盖。修改请在源图、`rig.json` 和运动曲线中进行；构建器不反读 SCML。构建时自动删除 `assets/generated/parts/` 中不再被绑定使用的 PNG，避免旧胳膊、夹子等残留。旧 `pick` 动画及 GIF 已删除，采集统一使用 hammer。
 
-动画速度倍率同时调整播放和状态机交互时刻。离线 GIF 不是游戏录屏，客户端尺寸、镜头朝向和拾取路径仍需用户验收。
+动画速度倍率同时调整播放和状态机交互时刻。离线 GIF 只展示动画曲线，不模拟客户端镜头或拾取路径。

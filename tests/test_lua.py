@@ -40,7 +40,7 @@ def test_lua_51_syntax():
 
 @pytest.mark.parametrize("superseding_level", [None, 2, 3])
 def test_documented_capacity_upgrade(lua, superseding_level):
-    documentation = (ROOT / "docs/developer/API.md").read_text(encoding="utf-8")
+    documentation = (ROOT / "docs/API.md").read_text(encoding="utf-8")
     capacity_section = documentation.split("容量升级预留接口", 1)[1]
     example = capacity_section.split("```lua\n", 1)[1].split("```", 1)[0]
     lua.execute('GLOBAL = _G; AUTOMATIC_COLLECTOR_API = require("ac_api")')
