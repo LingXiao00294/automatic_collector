@@ -34,14 +34,15 @@ RegisterInventoryItemAtlas("images/inventoryimages/ac_upgrade_kit.xml", "ac_upgr
 RegisterInventoryItemAtlas("images/inventoryimages/automatic_collector_mk2.xml", "automatic_collector_mk2.tex")
 
 local strings = G.STRINGS
-strings.NAMES.AUTOMATIC_COLLECTOR = "拾荒机"
-strings.NAMES.AUTOMATIC_COLLECTOR_MK2 = "采集车"
-strings.NAMES.AC_UPGRADE_KIT = "拾荒机升级套件"
+local base_name = Upgrades.TIERS[1].name
+strings.NAMES.AUTOMATIC_COLLECTOR = base_name
+strings.NAMES.AUTOMATIC_COLLECTOR_MK2 = Upgrades.TIERS[2].name
+strings.NAMES.AC_UPGRADE_KIT = base_name .. "升级套件"
 strings.RECIPE_DESC.AC_UPGRADE_KIT = "铥矿加固，步履更快。"
-strings.CHARACTERS.GENERIC.DESCRIBE.AC_UPGRADE_KIT = "给拾荒机装上这块机芯。"
+strings.CHARACTERS.GENERIC.DESCRIBE.AC_UPGRADE_KIT = "给" .. base_name .. "装上这块机芯。"
 strings.CHARACTERS.GENERIC.ACTIONFAIL.AC_UPGRADE = {
     ALREADY_UPGRADED = "这辆车已经升级了。",
-    INVALID_TARGET = "拿好套件，靠近地上的拾荒机。",
+    INVALID_TARGET = "拿好套件，靠近地上的" .. base_name .. "。",
     BUSY = "有人正在安装套件。",
     INSTALL_FAILED = "套件没有装好，再试一次吧。",
 }
@@ -103,7 +104,7 @@ end)
 AddStategraphActionHandler("wilson", G.ActionHandler(pickup, "doshortaction"))
 AddStategraphActionHandler("wilson_client", G.ActionHandler(pickup, "doshortaction"))
 
-local upgrade = AddAction("AC_UPGRADE", "升级拾荒机", function(act)
+local upgrade = AddAction("AC_UPGRADE", "升级" .. base_name, function(act)
     local installer = act.invobject ~= nil and act.invobject.components.ac_upgradeitem or nil
     if installer == nil then return false, "INVALID_TARGET" end
     return installer:Install(act.doer, act.target)

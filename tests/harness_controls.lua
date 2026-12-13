@@ -421,7 +421,10 @@ local function widget_runtime()
     package.loaded["widgets/redux/templates"] = {
         BackgroundTint = function() return Widget("Tint") end,
         ScreenRoot = function() return Widget("Root") end,
-        CurlyWindow = function() return Widget("Dialog") end,
+        CurlyWindow = function(_, _, title)
+            assert(title == "万收机控制面板")
+            return Widget("Dialog")
+        end,
         StandardButton = function(fn, text)
             local button = Widget("Button") button.onclick, button.text = fn, text return button
         end,

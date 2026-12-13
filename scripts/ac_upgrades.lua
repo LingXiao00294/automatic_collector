@@ -1,8 +1,15 @@
 local API = require("ac_api")
+-- Vehicle tiers start at 1. Saved chassis upgrade levels still start at 0.
+local tiers = {
+    [1] = { name = "物拾机", prefab = "automatic_collector" },
+    [2] = { name = "万收机", prefab = "automatic_collector_mk2" },
+    [3] = { name = "万事机", prefab = "automatic_collector_mk3", reserved = true },
+}
 local Upgrades = {
+    TIERS = tiers,
     CHASSIS = "ac_chassis_mk2",
-    BASE_PREFAB = "automatic_collector",
-    ADVANCED_PREFAB = "automatic_collector_mk2",
+    BASE_PREFAB = tiers[1].prefab,
+    ADVANCED_PREFAB = tiers[2].prefab,
 }
 
 function Upgrades.IsAdvanced(inst)

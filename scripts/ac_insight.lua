@@ -16,12 +16,13 @@ function M.Describe(worker)
         local stack = cargo.components.stackable
         cargo_text = string.format("%s × %d", name, stack ~= nil and stack:StackSize() or 1)
     end
-    local advanced = Upgrades.IsAdvanced(inst)
+    local names = STRINGS.NAMES
+    local model = Upgrades.IsAdvanced(inst) and names.AUTOMATIC_COLLECTOR_MK2 or names.AUTOMATIC_COLLECTOR
     return {
         name = "ac_worker",
         priority = 10,
         description = string.format("%s：%s\n货物：%s\n运输槽：%d",
-            advanced and "采集车" or "拾荒机", status, cargo_text, worker:GetCarrySlots()),
+            model, status, cargo_text, worker:GetCarrySlots()),
     }
 end
 

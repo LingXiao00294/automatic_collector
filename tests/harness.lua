@@ -1782,10 +1782,10 @@ function scenarios.insight_optional_registration()
 end
 
 function scenarios.insight_worker_information()
-    STRINGS = {NAMES={CORN="玉米"}}
+    STRINGS.NAMES.CORN = "玉米"
     local w = worker() w.config.matching_only = true
     local function description() return InsightCompat.Describe(w).description end
-    local idle = "采集车：待机\n货物：空载\n运输槽：1"
+    local idle = "万收机：待机\n货物：空载\n运输槽：1"
     assert(description() == idle)
     w:SetHarvestEnabled(false)
     assert(description() == idle)
@@ -1795,14 +1795,14 @@ function scenarios.insight_worker_information()
     assert(description() == idle)
     w.farm_draining = false
     w.inst.components.inventory:GiveItem(item("corn",0,nil,7))
-    assert(description() == "采集车：待机\n货物：玉米 × 7\n运输槽：1")
+    assert(description() == "万收机：待机\n货物：玉米 × 7\n运输槽：1")
     assert(w:SetCarrySlots(2))
-    assert(description() == "采集车：待机\n货物：玉米 × 7\n运输槽：2")
+    assert(description() == "万收机：待机\n货物：玉米 × 7\n运输槽：2")
     w:SetEnabled(false) assert(description():find("已暂停"))
     w.inst.held = true assert(description():find("已收起"))
     w.inst.held = false w:SetEnabled(true) w.inst.asleep = true assert(description():find("休眠"))
     local base = InsightCompat.Describe(worker(100, false)).description
-    assert(base == "拾荒机：待机\n货物：空载\n运输槽：1")
+    assert(base == "物拾机：待机\n货物：空载\n运输槽：1")
 end
 
 local function range_nets(w)

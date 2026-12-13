@@ -4,28 +4,28 @@
 
 ## 源图制作参考
 
-制作采集车和升级套件时，按 [采集车设计规格](UPGRADE_DESIGN.md) 核对轮轴、悬挂、货斗和机芯的位置。概念图只用于校对造型，正式源图应单独绘制，保留高分辨率 RGBA 与透明边缘。
+制作万收机和升级套件时，按 [万收机设计规格](UPGRADE_DESIGN.md) 核对轮轴、悬挂、货斗和机芯的位置。概念图只用于校对造型，正式源图应单独绘制，保留高分辨率 RGBA 与透明边缘。
 
 | 用途 | 提示词 | 设计参考或正式源图 |
 | --- | --- | --- |
-| 采集车整体造型 | [概念提示词](art/upgrade_concept_v2_prompt.txt) | [概念图](art/upgrade_concept_v2.png) |
+| 万收机整体造型 | [概念提示词](art/upgrade_concept_v2_prompt.txt) | [概念图](art/upgrade_concept_v2.png) |
 | 结构校对 | [结构提示词](art/upgrade_structure_v2_prompt.txt) | [结构图](art/upgrade_structure_v2.png) |
-| 采集车前视 | [前视提示词](art/body_front_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_front.png) |
-| 采集车侧视 | [侧视提示词](art/body_side_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_side.png) |
-| 采集车后视 | [后视提示词](art/body_back_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_back.png) |
+| 万收机前视 | [前视提示词](art/body_front_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_front.png) |
+| 万收机侧视 | [侧视提示词](art/body_side_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_side.png) |
+| 万收机后视 | [后视提示词](art/body_back_production_prompt.txt) | [透明源图](../assets/source/upgrade/body_back.png) |
 | 升级套件 | [套件提示词](art/kit_production_prompt.txt) | [透明源图](../assets/source/upgrade/kit_world.png) |
 
 前、后和侧视图保持结构一致。侧视只绘制朝右的一份，左侧由引擎镜像。车轮和悬挂绘在车身图内。裁边、缩放、枢轴与帧率由绑定和构建脚本控制。
 
-## V2 采集车与升级套件资源
+## V2 万收机与升级套件资源
 
-V2 按 [当前设计规格](UPGRADE_DESIGN.md) 制作，已接入等级、配方与右键安装。以下是可编译资源与离线预览，不是游戏截图或游戏录像。普通拾荒机贴图、动画 ZIP 和图标使用独立资源。
+V2 按 [当前设计规格](UPGRADE_DESIGN.md) 制作，已接入等级、配方与右键安装。以下是可编译资源与离线预览，不是游戏截图或游戏录像。物拾机贴图、动画 ZIP 和图标使用独立资源。
 
-![采集车四方向预览](../assets/generated/upgrade/collector/four_views.png)
+![万收机四方向预览](../assets/generated/upgrade/collector/four_views.png)
 
 ![行走、拾取、采摘 / 敲击与装箱预览](../assets/generated/upgrade/collector/showcase.gif)
 
-主预览上排为行走 / 拾取，下排为采摘或敲击 / 装箱。行走使用 2 倍节奏，对应采集车移速 `6`；作业动作保持 1 倍，接触时刻仍为拾取 `.5` 秒、采摘 / 敲击 `.7` 秒、装箱 `.2` 秒。主预览在非循环动作间增加 `.4` 秒展示停顿；各动作独立 GIF 保留原完整帧数与精确总时长。GIF 按累计时间分配百分之一秒的帧间隔，避免逐帧取整导致额外加速。
+主预览上排为行走 / 拾取，下排为采摘或敲击 / 装箱。行走使用 2 倍节奏，对应万收机移速 `6`；作业动作保持 1 倍，接触时刻仍为拾取 `.5` 秒、采摘 / 敲击 `.7` 秒、装箱 `.2` 秒。主预览在非循环动作间增加 `.4` 秒展示停顿；各动作独立 GIF 保留原完整帧数与精确总时长。GIF 按累计时间分配百分之一秒的帧间隔，避免逐帧取整导致额外加速。
 
 动画继续使用单车身图层：闲置起伏、起步 / 行走 / 停步轻晃、拾取下沉、采摘 / 巨果后撤冲撞与回弹、装箱点头。车轮和轴座包含在车身源图内，没有独立轮子旋转。离线预览不模拟真实行走路径、箱子或植物交互。
 
@@ -53,9 +53,9 @@ uv run --locked -m tools.build_upgrade_assets --mod-tools "D:/Programs/Steam/ste
 
 默认工具路径相同时可省略 `--mod-tools`。此命令只生成升级资产，不重建原车或模组图标。修改应落在源图、绑定规格或共享运动曲线，不能手工修改输出 SCML。构建会检查预览中所有姿势的裁切范围；资源测试还独立解码动画边界、顶点、bank / build 与时序。
 
-## 普通拾荒机资源
+## 物拾机资源
 
-普通拾荒机模型仅包含车身及贴图自带的车轮，使用 `assets/source/body_front.png`、`body_side.png`、`body_back.png` 三张透明图。侧面只有原图中的两只轮子；没有夹子、盖子、独立轮子或货包，库存中的货物不另绘图层。
+物拾机模型仅包含车身及贴图自带的车轮，使用 `assets/source/body_front.png`、`body_side.png`、`body_back.png` 三张透明图。侧面只有原图中的两只轮子；没有夹子、盖子、独立轮子或货包，库存中的货物不另绘图层。
 
 三张原创车身源图通过绑定和动画代码构建。不复制或分发原版及工坊美术。
 
