@@ -439,8 +439,8 @@ function scenarios.navigation_winding_corridor_shared_budget()
     return { maximum=maximum, cars=completed, elapsed=search_elapsed, delivery_elapsed=time-started }
 end
 
-function scenarios.navigation_queue_keeps_progress()
-    local cars, completed, latest_plan = {}, 0, 0
+local function queue_delivery(delayed)
+    local cars, completed, first_plan, latest_plan = {}, 0, nil, 0
     for i = 1, 8 do
         -- Independent work areas isolate global scheduling from cart congestion.
         local base = i*100
@@ -453,7 +453,9 @@ function scenarios.navigation_queue_keeps_progress()
             for z = -18, 18, 1.8 do if x*x+z*z < 19^2 then blocker(base+x,z,.5) end end
         end
         w.Trace = function(_, event)
-            if event == "path_found" then latest_plan = time end
+            if event == "path_found" then
+                first_plan, latest_plan = first_plan or time, time
+            end
         end
         table.insert(cars,{worker=w,loco=loco,chest=c,cargo=cargo})
     end
@@ -461,9 +463,12 @@ function scenarios.navigation_queue_keeps_progress()
     local waited_past_deadline = false
     for frame = 1, 1800 do
         time = time+FRAMES
+        -- Starve the scheduler deliberately in the timeout regression. Keep
+        -- the semantic watchdog running at .1s even when no search gets a turn.
+        local run = not delayed or frame > 630 or frame % 30 == 0
         for _, car in ipairs(cars) do
             if not car.done then
-                tick(car.worker,false,nil,true)
+                if run then tick(car.worker,false,nil,true) end
                 if frame%3 == 0 then car.worker:Watchdog() end
                 assert(car.worker.pending ~= nil, "Queued search progress must survive the old total deadline")
                 waited_past_deadline = waited_past_deadline or (time > 20 and car.loco._ac_navigation ~= nil
@@ -479,44 +484,83 @@ function scenarios.navigation_queue_keeps_progress()
         end
         if completed == #cars then break end
     end
-    assert(waited_past_deadline and completed == #cars,
+    assert(completed == #cars,
         "All eight independent carts must finish planning and deliver, without cancelling peers")
-    return { cars=completed, planned=latest_plan, elapsed=time }
+    assert(not delayed or waited_past_deadline, "Exercise a real wait beyond the old deadline")
+    return { cars=completed, first=first_plan, planned=latest_plan, elapsed=time }
 end
 
-local function long_route_worker()
-    local w = H.worker(7) w.radius = 20 w:SetHome()
-    w.inst.x,w.inst.z = -1,-7.5
-    local loco = prepare(w)
-    local c = H.chest(15) c.z = -7.5
-    local cargo = H.item("rocks",-1,nil,7) w.inst.components.inventory:GiveItem(cargo)
-    for x = 0, 14, 2 do
-        local low,high = -8,8
-        if x%4 == 0 then high = 6 else low = -6 end
-        for z = low, high, .75 do blocker(x,z,.45) end
+function scenarios.navigation_queue_keeps_progress()
+    return queue_delivery(true)
+end
+
+function scenarios.navigation_queue_throughput()
+    return queue_delivery(false)
+end
+
+local function switchback_worker(wide, angle, offset)
+    -- The narrow layout has thirteen walls with .5 units of clearance after
+    -- inflation. The wide one leaves much more empty ground along each wall.
+    local cos, sin = math.cos(angle), math.sin(angle)
+    local hx, hz = 13 + offset, -offset
+    local function world(x, z)
+        return hx + x*cos - z*sin, hz + x*sin + z*cos
     end
-    ground = function(x,z) return x >= -2 and x <= 16 and z >= -8.5 and z <= 8.5 end
+    local left, right = wide and -16 or -14, wide and 16 or 12
+    local edge = wide and -8.25 or -9.5
+    local w = H.worker(hx)
+    w.radius, w.inst.z = 20, hz
+    w:SetHome()
+    w.inst.x, w.inst.z = world(left, edge)
+    local loco = prepare(w)
+    local c = physics(H.chest(hx), .5, OBSTACLES, CHARACTERS)
+    c.x, c.z = world(right, edge)
+    local cargo = H.item("rocks",w.inst.x,nil,7)
+    w.inst.components.inventory:GiveItem(cargo)
+    local count, pitch, tip = wide and 7 or 13, wide and 4.5 or 2, wide and 7 or 8
+    for wall = 0, count-1 do
+        local x = (wide and -13.5 or -13) + wall*pitch
+        local low, high = -10, 10
+        if wall%2 == 0 then high = tip else low = -tip end
+        for z = low, high, .75 do
+            local px, pz = world(x, z)
+            blocker(px,pz,.45)
+        end
+    end
+    ground = function(x,z)
+        x, z = x-hx, z-hz
+        x, z = x*cos + z*sin, -x*sin + z*cos
+        if wide then return math.abs(x) <= 17.5 and math.abs(z) <= 10.6 end
+        return x >= -15 and x <= 13 and math.abs(z) <= 10.5
+    end
     return w,loco,c,cargo,begin(w,nil,false)
 end
 
-function scenarios.navigation_long_walking_progress()
-    local w,loco,c,cargo,action = long_route_worker()
-    for frame = 1, 1500 do
+function scenarios.navigation_switchback(wide, angle, offset)
+    local w,loco,c,cargo,action = switchback_worker(wide, angle, offset)
+    local planned
+    for frame = 1, 2000 do
         tick(w)
         if frame%3 == 0 then w:Watchdog() end
-        assert(w.pending ~= nil, "Continuous walking progress must survive the old total deadline")
+        assert(w.pending ~= nil, "Lost switchback delivery: " .. w:GetDebugString())
+        if not planned and loco.path ~= nil then planned = time end
         if w.inst.buffered == action then break end
     end
-    assert(time > 20 and w.inst.buffered == action and loco._ac_navigation == nil)
+    assert(planned and time > 20 and w.inst.buffered == action and loco._ac_navigation == nil)
+    assert(w:GetCargo() == cargo and w:CanInteract(action))
     local state = H.enter(w,action,"store")
     time = time+.2 w.inst.sg.timeinstate = .2 state.onupdate(w.inst)
     assert(w.pending == nil and w:GetCargo() == nil and c.components.container.stored.rocks == 7)
     assert(cargo.components.inventoryitem.owner == c and w.inst.components.inventory.drops == nil)
-    return { elapsed=time, stored=c.components.container.stored.rocks }
+    return { planned=planned, elapsed=time, stored=c.components.container.stored.rocks }
+end
+
+function scenarios.navigation_long_walking_progress()
+    return scenarios.navigation_switchback(false, 0, 0)
 end
 
 function scenarios.navigation_long_navigation_target_changes()
-    local w,loco,c,cargo,action = long_route_worker()
+    local w,loco,c,cargo,action = switchback_worker(false, 0, 0)
     while time < 20.5 do
         tick(w) w:Watchdog()
         assert(w.pending ~= nil, "Long valid navigation must stay active before the receiver changes")
@@ -526,6 +570,61 @@ function scenarios.navigation_long_navigation_target_changes()
     action:Fail() -- Native failure may precede the next semantic watchdog check.
     assert(w.pending == nil and not w:IsCoolingDown(c) and w:GetCargo() == cargo,
         "Expired original start time must not misclassify a late capacity change as navigation failure")
+end
+
+function scenarios.navigation_short_terrain_passage()
+    local w = H.worker() w.radius = 20
+    local loco = prepare(w)
+    local c = physics(H.chest(8), .5, OBSTACLES, CHARACTERS)
+    -- A short offset opening at z=.25 and a very long coarse detour are both
+    -- legal. Delaying every fine edge until the coarse graph empties misses it.
+    ground = function(x,z) return x < 2 or x > 6 or math.abs(z-.25) < .36 or z > 10 end
+    w.inst.components.inventory:GiveItem(H.item("rocks",0,nil,7))
+    local action = begin(w)
+    assert(loco.path ~= nil)
+    for _, point in ipairs(loco.path.steps) do
+        assert(math.abs(point.z) < 1, "A nearby fine-grid opening should win over a long detour")
+    end
+    deliver(w,action)
+    assert(c.components.container.stored.rocks == 7)
+end
+
+function scenarios.navigation_search_limit()
+    local w = H.worker() w.radius = 20
+    local loco = prepare(w)
+    local c = physics(H.chest(10), .5, OBSTACLES, CHARACTERS)
+    local cargo = H.item("rocks",0,nil,7)
+    w.inst.components.inventory:GiveItem(cargo)
+    -- Much larger than the reachable component in the ordinary no-path tests.
+    -- Leave room for many refinements while the only receiver is enclosed.
+    for x = -16, 16, 3 do
+        for z = -16, 16, 3 do
+            if math.abs(z) > 2 then blocker(x,z,.4) end
+        end
+    end
+    local gate
+    for i = 0, 15 do
+        local wall = blocker(10 + 2*math.cos(i*math.pi/8), 2*math.sin(i*math.pi/8), .45)
+        if i == 8 then gate = wall end
+    end
+    local failures, path_reason = 0, nil
+    w.Trace = function(_, event, _, detail)
+        if event == "path_failed" then path_reason = detail end
+    end
+    for i, delay in ipairs({.5,1}) do
+        begin(w,function(a) a:AddFailAction(function() failures = failures+1 end) end)
+        if loco.dest ~= nil then tick(w,true) end
+        assert(w.pending == nil and w.last_failure == "search_limit" and path_reason == "search_limit",
+            "A capped search must be distinct from exhausting the reachable graph: " .. w:GetDebugString())
+        assert(failures == i and w:IsWaitingForRoute(c) and math.abs(w.cooldowns[c]-time-delay) < 1e-6)
+        w.nextscan = 0
+        assert(w:GetNextAction(false) == nil and w.blocked and w:GetCargo() == cargo)
+        assert(cargo.components.inventoryitem.owner == w.inst and w.inst.components.inventory.drops == nil)
+        time = w.cooldowns[c]+.01
+    end
+    gate:Remove()
+    deliver(w,begin(w))
+    assert(w.pathfails[c] == nil and not w.blocked and c.components.container.stored.rocks == 7)
 end
 
 function scenarios.navigation_search_no_progress_timeout()
@@ -731,9 +830,10 @@ function scenarios.navigation_dense_obstacle_budget(population, detour)
         error("Missing navigation helper: " .. key)
     end
     local segment = upvalue(upvalue(upvalue(cars[1].loco.FindPath,"Plan"),"Approach"),"SegmentClear")
-    local distance, index = upvalue(segment,"SegmentDistanceSq")
+    local collision = upvalue(upvalue(segment,"BlockersClear"),"BlocksSegment")
+    local distance, index = upvalue(collision,"SegmentDistanceSq")
     local find = TheSim.FindEntities
-    debug.setupvalue(segment,index,function(...)
+    debug.setupvalue(collision,index,function(...)
         collisions[GetTick()] = (collisions[GetTick()] or 0)+1
         return distance(...)
     end)
@@ -757,7 +857,7 @@ function scenarios.navigation_dense_obstacle_budget(population, detour)
         if completed == #cars then break end
         time = time+FRAMES
     end
-    debug.setupvalue(segment,index,distance)
+    debug.setupvalue(collision,index,distance)
     TheSim.FindEntities = find
     assert(completed == #cars, "All dense-scene plans must complete before the existing 20-second action timeout")
     local function maximum(values)
@@ -976,15 +1076,25 @@ function scenarios.navigation_enclosed_cargo_conservation()
     end
     for _, wall in ipairs(walls) do wall.Physics.active = false end
     for _, car in ipairs(cars) do car.worker.inst.z = 3 end
+    -- Any cart can finish a peer's pending search on the shared scheduler.
+    -- Each owner still needs its own update to process the failure and cooldown.
+    for _ = 1, 2000 do
+        local waiting = false
+        time = time+FRAMES
+        for _, car in ipairs(cars) do
+            local navigation = car.loco._ac_navigation
+            if navigation ~= nil and (navigation.searching or navigation.failed) then
+                car.loco:OnUpdate(FRAMES)
+                waiting = true
+            end
+        end
+        if not waiting then break end
+    end
     for _, car in ipairs(cars) do
         local w = car.worker
-        -- Opening the wall can happen during a budgeted retry snapshot/search.
-        -- Let that existing job finish before asking the worker for a new one.
-        for _ = 1, 2000 do
-            local navigation = car.loco._ac_navigation
-            if navigation == nil or not navigation.searching then break end
-            time = time+FRAMES car.loco:OnUpdate(FRAMES)
-        end
+        local navigation = car.loco._ac_navigation
+        assert(navigation == nil or (not navigation.searching and not navigation.failed))
+        assert(w:GetCargo().components.stackable:StackSize() == 5 and w.inst.components.inventory.drops == nil)
         time = math.max(time + .3, (w.cooldowns[c] or 0) + .01)
         w.inst.z = 0 -- The other carts yield through native physics in game.
         deliver(w,w.pending ~= nil and w.pending.action or begin(w))
@@ -1013,6 +1123,8 @@ function scenarios.navigation_refresh_budget()
     for i = 1, 120 do blocker(i%10-5,4+math.floor(i/10)*.25,.1) end
     for _ = 1, 500 do H.entity("decoration",2) end
     local cars = refreshing_cars(8)
+    -- Close to the home, but outside the padded area of the remaining route.
+    for _ = 1, 2000 do H.entity("decoration",4).z = -10 end
     local find = TheSim.FindEntities
     local scans, entities, max_scans, max_entities, tick_id = 0, 0, 0, 0, GetTick()
     TheSim.FindEntities = function(self, ...)
@@ -1046,6 +1158,101 @@ function scenarios.navigation_refresh_budget()
     TheSim.FindEntities = find
     assert(refreshed == #cars, "Every cart must receive a recheck without starvation")
     return {maximum_scans=max_scans,maximum_entities=max_entities,frames=frames,cars=refreshed}
+end
+
+function scenarios.navigation_refresh_displacement()
+    local w = H.worker() w.radius = 20
+    local loco = prepare(w)
+    local c = physics(H.chest(8), .5, OBSTACLES, CHARACTERS)
+    w.inst.components.inventory:GiveItem(H.item("rocks",0,nil,7))
+    local action = begin(w)
+    local path = loco.path
+    -- The obstacle is outside the original narrow scan, but it blocks the
+    -- approach from a position reached by a large external push.
+    blocker(4.5,10.5,.6)
+    time = time+.3
+    loco:OnUpdate(FRAMES)
+    assert(loco.path == path)
+    w.inst.x, w.inst.z = 4,12
+    tick(w,true)
+    assert(loco._ac_navigation.searching or loco.path ~= path,
+        "An off-route displacement must not reuse a snapshot without coverage")
+    deliver(w,action)
+    assert(c.components.container.stored.rocks == 7 and w.inst.components.inventory.drops == nil)
+end
+
+local function refresh_large_blocker(radius)
+    local w = H.worker() w.radius = 20
+    local loco = prepare(w)
+    local c = physics(H.chest(8), .5, OBSTACLES, CHARACTERS)
+    local obstacle = blocker(4,radius+2,radius)
+    w.inst.components.inventory:GiveItem(H.item("rocks",0,nil,7))
+    local action = begin(w)
+    local path = loco.path
+    -- Its centre is outside the waypoint envelope. The body protrudes into
+    -- the driving lane only after adding the collector's own clearance.
+    obstacle.z = radius+.2
+    time = time+.3
+    loco:OnUpdate(FRAMES)
+    assert(loco._ac_navigation.searching or loco.path ~= path,
+        "The scan must include a large collider's radius and body clearance")
+    deliver(w,action)
+    assert(c.components.container.stored.rocks == 7)
+end
+
+function scenarios.navigation_refresh_large_blocker()
+    refresh_large_blocker(4)
+end
+
+function scenarios.navigation_refresh_oversized_blocker()
+    -- Already observed modded colliders can exceed MAX_PHYSICS_RADIUS.
+    refresh_large_blocker(9)
+end
+
+function scenarios.navigation_refresh_expired_arrival()
+    local car = refreshing_cars(1)[1]
+    local loco, w = car.loco, car.worker
+    time = time+.5
+    w.inst.x = 8-loco.arrive_dist+.01
+    blocker(8-loco.arrive_dist/2,0,.1)
+    loco:OnUpdate(0,true)
+    assert(w.inst.buffered == nil and w:GetCargo() ~= nil,
+        "An arrival-only update must not dispatch through an expired snapshot")
+end
+
+function scenarios.navigation_refresh_stale_build()
+    local car = refreshing_cars(1)[1]
+    local loco, w = car.loco, car.worker
+    local original, first = TheSim.FindEntities, true
+    local decoration = H.entity("decoration",2)
+    TheSim.FindEntities = function(self, ...)
+        if first then
+            -- A long engine result spans more than .5s at 64 work units/frame.
+            first = false
+            local result = {}
+            for i = 1, 140000 do result[i] = decoration end
+            return result
+        end
+        return original(self,...)
+    end
+    time = time+.3
+    loco:OnUpdate(FRAMES)
+    assert(loco._ac_navigation.refreshing)
+    local path = loco.path
+    blocker(4,0,.7)
+    local stopped = false
+    for frame = 1, 60 do
+        time = time + FRAMES
+        loco:OnUpdate(FRAMES)
+        if loco.path ~= path then break end
+        if time >= .5 then
+            assert(w.inst.Physics.speed == 0, "An expired snapshot must not restart the motor")
+            stopped = true
+        end
+    end
+    TheSim.FindEntities = original
+    assert(stopped and loco.path ~= path and w.pending.action == car.action)
+    deliver(w,car.action)
 end
 
 function scenarios.navigation_refresh_snapshot_expires()

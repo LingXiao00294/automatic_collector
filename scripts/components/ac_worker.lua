@@ -8,8 +8,8 @@ local SCAN_INTERVAL = .5
 local PATH_RETRY_DELAY = .5
 -- Only a plan that found no route at all. A stuck or displaced car already
 -- re-planned internally, or left the target's platform behind.
-local PATH_FAILURES = { unreachable = true }
-local NAVIGATION_FAILURES = { unreachable = true, stuck = true, search_timeout = true, navigation_timeout = true }
+local PATH_FAILURES = { unreachable = true, search_limit = true }
+local NAVIGATION_FAILURES = { stuck = true, search_timeout = true, navigation_timeout = true }
 
 local Worker = Class(function(self, inst)
     self.inst = inst
@@ -271,7 +271,8 @@ function Worker:Finish(action, success)
             delay = math.min(delay, PATH_RETRY_DELAY * 2 ^ (fails - 1))
         end
         self.cooldowns[target] = GetTime() + delay
-        self.navigation_failures[target] = NAVIGATION_FAILURES[self.pending.failure_reason] == true or nil
+        self.navigation_failures[target] = PATH_FAILURES[self.pending.failure_reason]
+            or NAVIGATION_FAILURES[self.pending.failure_reason]
     elseif success and target ~= nil then
         self.pathfails[target] = nil
         self.navigation_failures[target] = nil

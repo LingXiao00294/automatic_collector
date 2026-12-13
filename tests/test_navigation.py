@@ -25,6 +25,8 @@ SCENARIOS = [
     "navigation_winding_corridor_shared_budget",
     "navigation_small_target_displacement",
     "navigation_terrain_narrow_elbow",
+    "navigation_short_terrain_passage",
+    "navigation_search_limit",
     "navigation_index_large_obstacle",
     "navigation_moonbase_walled_tile",
     "navigation_moonbase_shared_refinement",
@@ -73,6 +75,11 @@ SCENARIOS = [
     "navigation_refresh_with_busy_search",
     "navigation_queued_refresh_platform_removed",
     "navigation_refresh_snapshot_expires",
+    "navigation_refresh_displacement",
+    "navigation_refresh_large_blocker",
+    "navigation_refresh_oversized_blocker",
+    "navigation_refresh_expired_arrival",
+    "navigation_refresh_stale_build",
     "navigation_refresh_arrival_waits",
     "navigation_refresh_movement_counts_for_stuck",
 ]
@@ -192,6 +199,35 @@ def test_prefab_and_navigation_with_engine_global_bit(runtime_module):
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_navigation_scenario(navigation, scenario):
     navigation.globals().scenarios[scenario]()
+
+
+@pytest.mark.parametrize("wide", [False, True], ids=["thirteen-walls", "seven-walls"])
+@pytest.mark.parametrize("angle,offset", [(0, 0), (0.37, 413.125), (0.785398, -511.875)])
+def test_switchback_delivery(navigation, wide, angle, offset):
+    navigation.execute("""
+        ACTIONS.STORE.distance = nil
+        local clear = TheWorld.Pathfinder.IsClear
+        local tick, count = GetTick(), 0
+        peak_rays = 0
+        function TheWorld.Pathfinder:IsClear(...)
+            if tick ~= GetTick() then tick, count = GetTick(), 0 end
+            count = count + 1
+            peak_rays = math.max(peak_rays, count)
+            return clear(self, ...)
+        end
+    """)
+    result = navigation.globals().scenarios.navigation_switchback(wide, angle, offset)
+    assert result.stored == 7
+    assert result.planned < 5, "Planning must not spend the old failure time on fine-grid work"
+    assert 0 < navigation.globals().peak_rays <= 400
+
+
+def test_shared_queue_delivery(navigation):
+    navigation.execute("ACTIONS.STORE.distance = nil")
+    result = navigation.globals().scenarios.navigation_queue_throughput()
+    assert result.cars == 8
+    assert 0 < result.first <= result.planned < 10
+    assert result.elapsed < 20, "Ordinary queue throughput must not rely on deadline extensions"
 
 
 @pytest.mark.parametrize("radius", [12, 20])

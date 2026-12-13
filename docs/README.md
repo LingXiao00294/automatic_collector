@@ -11,6 +11,6 @@
 | [美术与动画](ART.md) | 源图制作参考、绑定、编译格式、预览与构建输出 |
 | [采集车设计规格](UPGRADE_DESIGN.md) | 当前升级玩法、车身结构、套件造型与尺寸 |
 | [音效](SOUNDS.md) | 原创音源、FMOD 构建、接入与声音生命周期 |
-| [寻路性能约束](NAVIGATION_LIMITATIONS.md) | 搜索预算、已知限制、离线基线与优化方向 |
+| [寻路性能约束](NAVIGATION_LIMITATIONS.md) | 搜索预算、已知限制、离线复现与优化方向 |
 
 玩家操作见根目录 [README](../README.md)。
