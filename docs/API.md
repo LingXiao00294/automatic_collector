@@ -4,7 +4,7 @@
 
 ## 单车控制面板与功能注册
 
-地面采集车的右键动作 `AC_CONTROL_PANEL` 打开原版控件构成的客户端面板，内置三个独立功能。普通拾荒机不提供此面板；拾取与运输不属于可关闭的采集功能。
+地面万收机的右键动作 `AC_CONTROL_PANEL` 打开原版控件构成的客户端面板，内置三个独立功能。物拾机不提供此面板；拾取与运输不属于可关闭的采集功能。
 
 | 功能标识 | 面板文字 | 目标 | 服务器上限配置 |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@
 | `pick_plants` | 采集植物 | 草、树枝、浆果等普通资源 | `pick_plants` |
 | `hammer_giants` | 敲巨大作物 | 落地且未打蜡的巨大果实 | `hammer_giants` |
 
-`RegisterFeature(name, definition)` 新增或替换功能定义，必须在实体生成前、服务端与客户端初始化时一致注册。标识须以小写字母开头，仅含小写字母、数字和下划线，最长 48 字符。定义包含 `label`（必需字符串）、`description`（可选说明）、`default`（缺省 true）、`order`（有限数值，缺省 100）及 `config_key`（可选服务器配置名）。`config_key` 对应值为 false 时禁用能力；面板显示禁用原因，RPC 不允许开启。所有注册功能都要求采集车等级，不授予普通车额外能力。
+`RegisterFeature(name, definition)` 新增或替换功能定义，必须在实体生成前、服务端与客户端初始化时一致注册。标识须以小写字母开头，仅含小写字母、数字和下划线，最长 48 字符。定义包含 `label`（必需字符串）、`description`（可选说明）、`default`（缺省 true）、`order`（有限数值，缺省 100）及 `config_key`（可选服务器配置名）。`config_key` 对应值为 false 时禁用能力；面板显示禁用原因，RPC 不允许开启。所有注册功能都要求万收机等级，不授予普通车额外能力。
 
 面板按 `order`、标识排序，每页最多三项，扩展功能自动分页。`GetFeatureNames()` 返回共享的只读顺序，`features` 只用于读取；不在扫描或交互查询中改动注册表。注册开关只提供选择、同步和存档，实际动作仍由适配器及状态图实现，例如：
 
@@ -42,7 +42,7 @@ end
 
 组件 `GetFeatureEnabled(name)` 查询保存的偏好；`IsFeatureEnabled(name)` 同时检查偏好、升级和服务器配置；`SetFeatureEnabled(name, bool)` 返回是否接受设置，拒绝未知功能及非布尔值。关闭时仅取消该功能未完成的任务，不施加目标冷却；其他任务、真实货物与装箱开启窗口保持。关闭全部相关农作物功能时冻结批次；开启的独立农作物适配器可继续共享批次。
 
-RPC 命名空间为 `automatic_collector`。`OpenPanel` 是服务端向动作执行者发送的客户端 RPC；`SetFeature(target, name, value_code, request_id)` 与 `ClosePanel(target)` 是客户端向服务端的 RPC。开关在传输层明确使用数值 `0/1`，避免假值归一为 nil 后被严格布尔校验拒绝；直接调用 `ac_controls.SetFeature` 时仍兼容布尔值。服务端仅接受本玩家已打开的目标，复查有效、存活、地面采集车、同平台和 30 单位距离；打开动作另要求距车不超过 4 单位。客户端只读取网络字段并请求明确值，不写入组件，不运行采集。多个玩家可以同时设置同一辆车，按服务端收到请求的顺序生效。面板不会暂停世界或小车；目标收起、失效、玩家变成幽灵、换平台或超出距离后自动关闭。
+RPC 命名空间为 `automatic_collector`。`OpenPanel` 是服务端向动作执行者发送的客户端 RPC；`SetFeature(target, name, value_code, request_id)` 与 `ClosePanel(target)` 是客户端向服务端的 RPC。开关在传输层明确使用数值 `0/1`，避免假值归一为 nil 后被严格布尔校验拒绝；直接调用 `ac_controls.SetFeature` 时仍兼容布尔值。服务端仅接受本玩家已打开的目标，复查有效、存活、地面万收机、同平台和 30 单位距离；打开动作另要求距车不超过 4 单位。客户端只读取网络字段并请求明确值，不写入组件，不运行采集。多个玩家可以同时设置同一辆车，按服务端收到请求的顺序生效。面板不会暂停世界或小车；目标收起、失效、玩家变成幽灵、换平台或超出距离后自动关闭。
 
 客户端按钮立即显示新选择并允许继续点击，后台保留每项最新请求编号。请求编号在客户端面板模块生命周期内持续递增，关闭重开及切换车辆不重置，旧面板回执不能匹配新面板的请求。服务端通过 `FeatureResult(target, name, request_id, accepted_code, snapshot)` 返回结果，`accepted_code` 同样使用 `0/1`，`snapshot` 包含单调递增的实体生命周期修订号及完整偏好。客户端按修订号接受新状态，旧回执不能清除新请求，延迟到达的旧网络字段不能覆盖新回执；其他玩家的更新仍可生效。请求拒绝或超过 3 秒墙钟时间未收到结果时，恢复当前已知的服务端状态并显示失败提示。界面不显示“更新中”，不为等待回执禁用按钮。
 
@@ -52,17 +52,19 @@ RPC 命名空间为 `automatic_collector`。`OpenPanel` 是服务端向动作执
 
 ## 升级
 
+`ac_upgrades.TIERS` 按车型等级索引。1 级物拾机和 2 级万收机的存档底盘等级分别为 0 和 1。3 级万事机标记为 `reserved = true`，没有注册实体、配方或升级。可用升级上限由底盘的 `maxlevel` 决定。
+
 0.6.0 内置注册 `ac_chassis_mk2`，`maxlevel = 1`。套件通过服务端 `ac_upgradeitem:Install(doer, target)` 安装；不要仅以 `SetLevel` 的返回值判断首次成功，该接口接受重复同等级设置。内置等级 1 绝对设置移速倍率 2、作业倍率 1，等级 0 恢复倍率 1；加载与重复应用不累乘。0.6.1 将等级 1 的工作半径固定为 20，等级 0 恢复服务器配置半径；应用时清除接收箱缓存并同步 `_ac_radius`，安装失败恢复升级前半径。其他速度或范围扩展若覆盖同一字段，需要自行合并。
 
-两款车分别使用 `automatic_collector`（拾荒机）和 `automatic_collector_mk2`（采集车）prefab，由 `prefabs/automatic_collector.lua` 同时注册，共用组件与生命周期。`SpawnPrefab("automatic_collector_mk2")` 直接生成内置底盘等级 1 的采集车；`ac_upgrades.BASE_PREFAB` / `ADVANCED_PREFAB` 提供对应名称常量。升级保留原实体，通过原版 `SetPrefabName` 同步 Lua 与引擎身份，使新存档记录正确的 prefab；撤销等级或安装失败回滚时恢复普通车代码。旧存档仍可从 `automatic_collector` 加载，按原升级等级自动迁移为采集车代码。
+两款车分别使用 `automatic_collector`（物拾机）和 `automatic_collector_mk2`（万收机）prefab，由 `prefabs/automatic_collector.lua` 同时注册，共用组件与生命周期。`SpawnPrefab("automatic_collector_mk2")` 直接生成内置底盘等级 1 的万收机；`ac_upgrades.BASE_PREFAB` / `ADVANCED_PREFAB` 提供对应名称常量。升级保留原实体，通过原版 `SetPrefabName` 同步 Lua 与引擎身份，使新存档记录正确的 prefab；撤销等级或安装失败回滚时恢复普通车代码。旧存档仍可从 `automatic_collector` 加载，按原升级等级自动迁移为万收机代码。
 
-0.7.4 恢复原版 `GetBasicDisplayName` 的优先级：扩展的 `displaynamefn`、`nameoverride`、带作者信息的过滤名称、`inst.name`。等级刷新仅更新未被自定义的默认名称；`named` 的非空名称即使恰好等于“拾荒机”或“采集车”，也会保留。需使用这两个默认字符串作为固定自定义名时，使用原版 `named` 组件，而不是仅赋值 `inst.name`。原版 `named` 负责自定义名称的网络同步和持久化。
+0.7.4 恢复原版 `GetBasicDisplayName` 的优先级：扩展的 `displaynamefn`、`nameoverride`、带作者信息的过滤名称、`inst.name`。等级刷新仅更新未被自定义的默认名称；`named` 的非空名称即使恰好等于“物拾机”或“万收机”，也会保留。需使用这两个默认字符串作为固定自定义名时，使用原版 `named` 组件，而不是仅赋值 `inst.name`。原版 `named` 负责自定义名称的网络同步和持久化。
 
-存档兼容方向为旧版升级至新版。0.7.3 及以后写入的采集车记录使用 `automatic_collector_mk2`，0.7.2 及更早版本未注册此代码，不能恢复这些记录；降回旧模组应使用升级前的世界备份。
+存档兼容方向为旧版升级至新版。0.7.3 及以后写入的万收机记录使用 `automatic_collector_mk2`，0.7.2 及更早版本未注册此代码，不能恢复这些记录；降回旧模组应使用升级前的世界备份。
 
 `_ac_mk2` 为在 `SetPristine` 前声明的只读布尔网络字段，客户端据此同步 prefab 名称并刷新 bank、build、地图图标、显示名与碰撞尺寸；服务端通过原版 `inventoryitem` 的 atlas/image 字段同步库存图标。两款车继续共用 `automatic_collector` 标签；查找所有小车时使用该标签，针对单款车时比较 `inst.prefab`。需要初始化两款车的扩展应分别注册两个 prefab 的 `AddPrefabPostInit`。
 
-两端构造时均按 prefab 入口初始化 `_ac_mk2`：拾荒机为 false，采集车为 true，然后调用 `SetPristine`。不能只在服务端设置 mk2 初值；初始同步未再次下发该字段时，客户端必须依靠同一 prefab 的相同默认值保持等级。构造后初始反序列化仍不保证触发 `ac_mk2dirty`，因此保留客户端 `DoStaticTaskInTime(0, ...)` 的一次复查及后续 dirty 刷新。刷新同步 Lua / 引擎 prefab、外观与名称，不读取服务端组件，不改写升级存档或货物。
+两端构造时均按 prefab 入口初始化 `_ac_mk2`：物拾机为 false，万收机为 true，然后调用 `SetPristine`。不能只在服务端设置 mk2 初值；初始同步未再次下发该字段时，客户端必须依靠同一 prefab 的相同默认值保持等级。构造后初始反序列化仍不保证触发 `ac_mk2dirty`，因此保留客户端 `DoStaticTaskInTime(0, ...)` 的一次复查及后续 dirty 刷新。刷新同步 Lua / 引擎 prefab、外观与名称，不读取服务端组件，不改写升级存档或货物。
 
 两款小车的物理胶囊统一为半径 .25（直径 .5），胶囊高度参数为 1；质量、碰撞组、掩码与美术缩放保持原值。新建、服务端升级/读档及客户端 dirty/晚加入刷新均应用该尺寸，撤销等级或安装失败回滚也保持此尺寸。导航直接读取实际 Physics 半径。
 
@@ -199,7 +201,7 @@ end
 
 普通资源的空载适配器作业会使用 `product` 返回的主产物寻找匹配样品箱；若未提供，则沿用目标自身的标准产物信息。具有上述农作物标签或组件的适配目标改走农作物批次流程，实际回调给到小车的所有产物通过原版 `DropItem` 完整落地，稍后按真实物品规则拾取运输。
 
-本版本状态机支持 `PICKUP`、`PICK`、`HARVEST`、`STORE` 和内部 `AC_HAMMER`，自定义资源通常返回 `PICK` 或 `HARVEST`。额外动作需由扩展对 `SGac_collector` 添加 handler，并提供动作动画和验证。适配器按注册名称排序；标准处理优先。普通拾荒机只执行拾取与运输，不调用采摘适配器；采集车按适配器对应功能的偏好和服务器配置调用，三个内置功能分别控制作物、普通植物与敲击。
+本版本状态机支持 `PICKUP`、`PICK`、`HARVEST`、`STORE` 和内部 `AC_HAMMER`，自定义资源通常返回 `PICK` 或 `HARVEST`。额外动作需由扩展对 `SGac_collector` 添加 handler，并提供动作动画和验证。适配器按注册名称排序；标准处理优先。物拾机只执行拾取与运输，不调用采摘适配器；万收机按适配器对应功能的偏好和服务器配置调用，三个内置功能分别控制作物、普通植物与敲击。
 
 ## 容器与排除
 
@@ -256,7 +258,7 @@ end
 
 ## 服务端组件与事件
 
-`ac_worker`：`GetHome()`、`SetHome()`、`GetCargo()`、`SetEnabled(bool)`、`GetFeatureEnabled(name)`、`IsFeatureEnabled(name)`、`SetFeatureEnabled(name, bool)`、`IsHarvestEnabled()`、`SetHarvestEnabled(bool)`、`SetMoveSpeed(multiplier)`、`SetActionSpeed(multiplier)`、`GetCarrySlots()`、`SetCarrySlots(count)`。`GetCargo()` 返回当前待运输的一组货物，不是全部物品列表。运输槽由原版 `inventory` 持久化；不要给拾荒机增加可打开的 `container`。
+`ac_worker`：`GetHome()`、`SetHome()`、`GetCargo()`、`SetEnabled(bool)`、`GetFeatureEnabled(name)`、`IsFeatureEnabled(name)`、`SetFeatureEnabled(name, bool)`、`IsHarvestEnabled()`、`SetHarvestEnabled(bool)`、`SetMoveSpeed(multiplier)`、`SetActionSpeed(multiplier)`、`GetCarrySlots()`、`SetCarrySlots(count)`。`GetCargo()` 返回当前待运输的一组货物，不是全部物品列表。运输槽由原版 `inventory` 持久化；不要给物拾机增加可打开的 `container`。
 
 内部调度接口 `GetNextAction(allow_return)` 默认兼容原有自动返程；传入 `false` 时只选择工作。`GetHomeAction()` 单独选择返程，内置 Brain 将其置于工作之后，使新工作可打断返程。不要从扩展代码同时提交多个动作。
 
@@ -264,7 +266,7 @@ end
 
 `IsHarvestEnabled()` 保留兼容接口，查询是否已升级且至少一项已注册采集偏好开启；具体能力用 `IsFeatureEnabled(name)` 查询。`SetHarvestEnabled(bool)` 一次设置所有已注册功能，同步 `_ac_harvest_enabled` 和 `_ac_features` 并解除扫描等待，关闭时仍仅取消未完成的采集任务；玩家面板使用单项设置。普通车即使设置为 true 也不能采集，升级后应用已有偏好。`_ac_harvest_enabled` 表示所有已注册偏好的“任一开启”，不代表每项能力都已通过服务器配置。
 
-`SetEnabled(bool)` 保留为扩展的全部作业启停接口，玩家面板不调用。新存档分别保存 `enabled`、`feature_enabled` 和兼容用的 `harvest_enabled`；旧存档有 `harvest_enabled` 时分别恢复完整启停与采集偏好，缺少时恢复完整作业，将原 `enabled=false` 迁移为关闭采集，保证普通拾荒机恢复拾取运输。迁移不依赖组件加载顺序，采集能力仍在升级等级生效后判断。
+`SetEnabled(bool)` 保留为扩展的全部作业启停接口，玩家面板不调用。新存档分别保存 `enabled`、`feature_enabled` 和兼容用的 `harvest_enabled`；旧存档有 `harvest_enabled` 时分别恢复完整启停与采集偏好，缺少时恢复完整作业，将原 `enabled=false` 迁移为关闭采集，保证物拾机恢复拾取运输。迁移不依赖组件加载顺序，采集能力仍在升级等级生效后判断。
 
 服务端内部 `farm_count` 为本批成功采摘数，`farm_draining` 为拾取运输阶段标志，均随组件存档保存。失败、取消和敲击不增加计数；关闭采集、完整暂停与休眠保留进度，拾取或重新放置重置。关闭采集时的拾取运输不改变批次，开启后继续原阶段；采集偏好在重新放置后保留。仅供观察，扩展应避免直接改写批次状态。农作物动作完成时使用任务内保存的类型，避免第三方回调重生、移除植株组件后漏记或漏放下产物。
 
@@ -283,4 +285,4 @@ end
 
 `ac_insight` 在 `AddSimPostInit` 中检测 `GLOBAL.Insight.API.V1`，注册 `ac_worker` 组件描述器及 `automatic_collector`、`automatic_collector_mk2` 两个 prefab 的 `OnSelect` / `OnUnselect`。不依赖工坊目录名，不导入或分发第三方脚本；未启用 Insight 时直接跳过。
 
-服务端描述器读取真实组件：普通拾荒机与采集车均只显示车辆状态、货物名称和数量、运输槽数；客户端范围显示只读取 `_ac_home_valid`、`_ac_home_x`、`_ac_home_z`、`_ac_home_platform`、`_ac_radius` 网络字段。无平台时坐标为世界坐标，有平台时为平台局部坐标；工作中心在放置、拾取和存档恢复时同步。范围圈使用客户端临时锚点，每 .1 秒更新平台位置，取消悬停或实体移除时清理，收起时隐藏。扩展客户端不得修改这些字段。
+服务端描述器读取真实组件：物拾机与万收机均只显示车辆状态、货物名称和数量、运输槽数；客户端范围显示只读取 `_ac_home_valid`、`_ac_home_x`、`_ac_home_z`、`_ac_home_platform`、`_ac_radius` 网络字段。无平台时坐标为世界坐标，有平台时为平台局部坐标；工作中心在放置、拾取和存档恢复时同步。范围圈使用客户端临时锚点，每 .1 秒更新平台位置，取消悬停或实体移除时清理，收起时隐藏。扩展客户端不得修改这些字段。

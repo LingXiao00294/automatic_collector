@@ -16,7 +16,8 @@ local Panel = Class(Screen, function(self, owner, target, request, onclose)
     self.state_revision, self.values = -1, {}
     self.black = self:AddChild(TEMPLATES.BackgroundTint())
     self.root = self:AddChild(TEMPLATES.ScreenRoot())
-    self.dialog = self.root:AddChild(TEMPLATES.CurlyWindow(650, 460, "采集车控制面板"))
+    local title = STRINGS.NAMES.AUTOMATIC_COLLECTOR_MK2 .. "控制面板"
+    self.dialog = self.root:AddChild(TEMPLATES.CurlyWindow(650, 460, title))
     self.dialog:SetScale(1)
     self.summary = self.dialog:AddChild(Text(CHATFONT, 24, "各项独立保存；拾取与运输持续工作。"))
     self.summary:SetPosition(0, 172)

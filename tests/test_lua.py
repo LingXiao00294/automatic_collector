@@ -237,6 +237,7 @@ def test_documented_capacity_upgrade(lua, superseding_level):
         "harvest_toggle_respects_config",
         "harvest_toggle_upgrade_and_load_order",
         "navigation_configuration",
+        "vehicle_tier_names",
         "upgrade_single_and_stack",
         "upgrade_two_players_and_reentry",
         "upgrade_invalid_or_interrupted",
